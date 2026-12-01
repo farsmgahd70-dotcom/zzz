@@ -59,7 +59,8 @@ jobs:
       - name: Scaffold project
         run: |
           set -e
-          cordova create myapp com.example.aah aah --no-telemetry
+          cordova create myapp com.example.aah "بلاي" --no-telemetry
+          sed -i 's|<name>.*</name>|<name>بلاي</name>|' myapp/config.xml
           cp "$HTML" myapp/www/index.html
           sed -i 's|</widget>|    <preference name="android-minSdkVersion" value="26" />\n    <preference name="android-targetSdkVersion" value="33" />\n</widget>|' myapp/config.xml
           cd myapp
@@ -137,7 +138,7 @@ jobs:
                       ch.enableVibration(false);
                       nm.createNotificationChannel(ch);
                       Notification n = new Notification.Builder(this, "aah_audio")
-                              .setContentTitle("الصوت شغال")
+                              .setContentTitle("بلاي")
                               .setSmallIcon(android.R.drawable.ic_media_play)
                               .setOngoing(true)
                               .build();
@@ -246,5 +247,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: aah-apk
+          name: play-apk
           path: myapp/platforms/android/app/build/outputs/apk/debug/app-debug.apk
