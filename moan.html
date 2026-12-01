@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>آه</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;
+-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+audio{display:none}
+</style>
+</head>
+<body>
+<audio id="a" loop playsinline autoplay preload="auto">
+  <source src="moan.mp3" type="audio/mpeg">
+  <source src="https://www.myinstants.com/media/sounds/loud-m0an-meme.mp3" type="audio/mpeg">
+  <source src="https://commons.wikimedia.org/wiki/Special:FilePath/En-us-moan.ogg">
+</audio>
+<script>
+var a=document.getElementById('a');
+function go(){a.volume=1;var p=a.play();if(p&&p.catch)p.catch(function(){});}
+go();
+document.addEventListener('touchstart',go,{passive:true});
+document.addEventListener('click',go);
+</script>
+</body>
+</html>
