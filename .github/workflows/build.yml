@@ -1,0 +1,29 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Setup Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+      - name: Install Cordova
+        run: npm install -g cordova
+      - name: Create Project
+        run: |
+          cordova create myapp com.example.aah aah
+          cp moan.html myapp/www/index.html
+          cp moan.mp3 myapp/www/ 2>/dev/null || true
+      - name: Add Android
+        working-directory: ./myapp
+        run: cordova platform add android
+      - name: Build APK
+        working-directory: ./myapp
+        run: cordova build android
+      - name: Upload APK
+        uses: actions/upload-artifact@v3
+        with:
+          name: my-app-apk
+          path: myapp/platforms/android/app/build/outputs/apk/debug/app-debug.apk
