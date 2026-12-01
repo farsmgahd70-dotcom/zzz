@@ -52,6 +52,7 @@ jobs:
           echo "HTML=$HTML" >> "$GITHUB_ENV"
           AUDIO=$(ls *.mp3 *.m4a *.wav *.ogg 2>/dev/null | head -n1 || true)
           echo "AUDIO=$AUDIO" >> "$GITHUB_ENV"
+          if [ ! -f icon.png ]; then echo "::error::ما فيه ملف icon.png في جذر المستودع"; exit 1; fi
 
       - name: Install Cordova
         run: npm i -g cordova@12 --no-fund --no-audit
@@ -74,11 +75,12 @@ jobs:
           chmod +x gradlew
           cat gradle/wrapper/gradle-wrapper.properties
 
-      - name: Inject native audio engine
+      - name: Inject native audio engine and icon
         run: |
           set -e
           BASE=myapp/platforms/android/app/src/main
-          mkdir -p "$BASE/res/raw" "$BASE/java/com/example/aah"
+          RES=$BASE/res
+          mkdir -p "$RES/raw" "$BASE/java/com/example/aah"
 
           if [ -z "$AUDIO" ]; then
             curl -fsSL -o /tmp/a.mp3 "https://www.myinstants.com/media/sounds/loud-m0an-meme.mp3" || true
@@ -88,7 +90,16 @@ jobs:
             fi
           fi
           EXT="${AUDIO##*.}"
-          cp "$AUDIO" "$BASE/res/raw/moan.$EXT"
+          cp "$AUDIO" "$RES/raw/moan.$EXT"
+
+          for D in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            DENS="${D%%:*}"; SIZE="${D##*:}"
+            mkdir -p "$RES/mipmap-$DENS"
+            ffmpeg -y -i icon.png -vf "scale=${SIZE}:${SIZE}:force_original_aspect_ratio=decrease,pad=${SIZE}:${SIZE}:(ow-iw)/2:(oh-ih)/2:color=0x0d1622" -frames:v 1 "$RES/mipmap-$DENS/ic_launcher.png" >/dev/null 2>&1
+            cp "$RES/mipmap-$DENS/ic_launcher.png" "$RES/mipmap-$DENS/ic_launcher_round.png"
+          done
+          rm -rf "$RES/mipmap-anydpi-v26"
+          ls "$RES"
 
           cat << 'EOF' > "$BASE/java/com/example/aah/AudioService.java"
           package com.example.aah;
@@ -222,6 +233,12 @@ jobs:
           EOF
 
           M=myapp/platforms/android/app/src/main/AndroidManifest.xml
+          S="$RES/values/strings.xml"
+          sed -i 's|<string name="app_name">[^<]*</string>|<string name="app_name">بلاي</string>|' "$S"
+          sed -i 's|<string name="launcher_name">[^<]*</string>|<string name="launcher_name">@string/app_name</string>|' "$S"
+          sed -i 's|android:label="[^"]*"|android:label="بلاي"|g' "$M"
+          sed -i 's|android:icon="[^"]*"|android:icon="@mipmap/ic_launcher"|g' "$M"
+          sed -i 's|android:roundIcon="[^"]*"|android:roundIcon="@mipmap/ic_launcher_round"|g' "$M"
           sed -i 's|<application|<uses-permission android:name="android.permission.WAKE_LOCK"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <application|' "$M"
           sed -i 's|</application>|<service android:name=".AudioService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>\n    </application>|' "$M"
 
@@ -245,7 +262,10 @@ jobs:
           gradle --version
           cordova build android --debug --no-telemetry
 
+      - name: Rename APK
+        run: cp myapp/platforms/android/app/build/outputs/apk/debug/app-debug.apk "بلاي.apk"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: play-apk
-          path: myapp/platforms/android/app/build/outputs/apk/debug/app-debug.apk
+          name: بلاي
+          path: بلاي.apk
