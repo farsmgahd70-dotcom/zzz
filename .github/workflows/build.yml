@@ -2,43 +2,31 @@ name: Build APK
 on: [push, workflow_dispatch]
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v3
-        with:
-          node-version: '18'
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v3
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Cordova
-        run: npm install -g cordova
-
-      - name: Create Project
-        run: |
-          cordova create myapp com.example.aah aah
-          cp moan.html myapp/www/index.html
-          cp moan.mp3 myapp/www/ 2>/dev/null || true
-
-      - name: Add Android Platform
-        working-directory: ./myapp
-        run: cordova platform add android
-
-      - name: Build APK
-        working-directory: ./myapp
-        run: cordova build android
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: my-app-apk
-          path: myapp/platforms/android/app/build/outputs/apk/debug/app-debug.apk
+    - uses: actions/checkout@v4
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        distribution: 'temurin'
+        java-version: '17'
+    - name: Setup Android SDK
+      uses: android-actions/setup-android@v4
+    - name: Install Cordova
+      run: npm install -g cordova@12
+    - name: Create Project
+      run: |
+        cordova create myapp com.example.aah aah
+        cp moan.html myapp/www/index.html
+        if [ -f moan.mp3 ]; then cp moan.mp3 myapp/www/; fi
+    - name: Add Android Platform
+      working-directory: ./myapp
+      run: cordova platform add android@12
+    - name: Build APK
+      working-directory: ./myapp
+      run: cordova build android
+    - name: Upload APK
+      uses: actions/upload-artifact@v4
+      with:
+        name: my-app-apk
+        path: myapp/platforms/android/app/build/outputs/apk/debug/app-debug.apk
