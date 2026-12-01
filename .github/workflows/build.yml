@@ -1,119 +1,222 @@
-name: Ultimate Audio APK
-on: [push, workflow_dispatch]
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
+
+      - uses: actions/setup-java@v4
         with:
-          distribution: 'zulu'
+          distribution: temurin
           java-version: '17'
-          
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+
+      - uses: actions/setup-node@v4
         with:
-          node-version: '18'
-          
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+          node-version: '20'
+
+      - uses: android-actions/setup-android@v3
         with:
           cmdline-tools-version: 11076708
-          
-      - name: Install Cordova
-        run: npm install -g cordova@12
-        
-      - name: Create App
-        run: |
-          cordova create myapp com.example.aah aah
-          cp moan.html myapp/www/index.html
-          
-      - name: Add Android Platform
-        working-directory: ./myapp
-        run: cordova platform add android@12
-        
-      - name: Inject Native Background Audio & Volume Blocker
-        run: |
-          mkdir -p myapp/platforms/android/app/src/main/res/raw
-          if [ -f moan.mp3 ]; then
-            cp moan.mp3 myapp/platforms/android/app/src/main/res/raw/moan.mp3
-          else
-            wget -O myapp/platforms/android/app/src/main/res/raw/moan.mp3 https://www.myinstants.com/media/sounds/loud-m0an-meme.mp3
-          fi
 
-          cat << 'EOF' > myapp/platforms/android/app/src/main/java/com/example/aah/AudioService.java
+      - name: Locate sources
+        run: |
+          set -e
+          HTML=$(ls *.html 2>/dev/null | head -n1 || true)
+          if [ -z "$HTML" ]; then echo "::error::ما فيه ملف HTML في جذر المستودع"; exit 1; fi
+          echo "HTML=$HTML" >> "$GITHUB_ENV"
+          AUDIO=$(ls *.mp3 *.m4a *.wav *.ogg 2>/dev/null | head -n1 || true)
+          echo "AUDIO=$AUDIO" >> "$GITHUB_ENV"
+
+      - name: Install Cordova
+        run: npm i -g cordova@12 --no-fund --no-audit
+
+      - name: Scaffold project
+        run: |
+          set -e
+          cordova create myapp com.example.aah aah --no-telemetry
+          cp "$HTML" myapp/www/index.html
+          sed -i 's|</widget>|    <preference name="android-minSdkVersion" value="26" />\n    <preference name="android-targetSdkVersion" value="33" />\n</widget>|' myapp/config.xml
+          cd myapp
+          cordova platform add android@12 --no-telemetry
+
+      - name: Inject native audio engine
+        run: |
+          set -e
+          BASE=myapp/platforms/android/app/src/main
+          mkdir -p "$BASE/res/raw" "$BASE/java/com/example/aah"
+
+          if [ -z "$AUDIO" ]; then
+            curl -fsSL -o /tmp/a.mp3 "https://www.myinstants.com/media/sounds/loud-m0an-meme.mp3" || true
+            if [ -s /tmp/a.mp3 ]; then AUDIO=/tmp/a.mp3; else
+              ffmpeg -y -f lavfi -i "sine=frequency=440:duration=3" /tmp/a.wav >/dev/null 2>&1
+              AUDIO=/tmp/a.wav
+            fi
+          fi
+          EXT="${AUDIO##*.}"
+          cp "$AUDIO" "$BASE/res/raw/moan.$EXT"
+
+          cat << 'EOF' > "$BASE/java/com/example/aah/AudioService.java"
           package com.example.aah;
-          import android.app.*;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.Service;
           import android.content.Intent;
           import android.media.MediaPlayer;
+          import android.media.AudioManager;
+          import android.os.Handler;
           import android.os.IBinder;
-          import androidx.core.app.NotificationCompat;
+          import android.os.Looper;
+          import android.os.PowerManager;
+
           public class AudioService extends Service {
-              MediaPlayer player;
-              @Override
-              public int onStartCommand(Intent intent, int flags, int startId) {
-                  NotificationChannel channel = new NotificationChannel("audio_channel", "Audio", NotificationManager.IMPORTANCE_LOW);
-                  getSystemService(NotificationManager.class).createNotificationChannel(channel);
-                  Notification notification = new NotificationCompat.Builder(this, "audio_channel")
-                          .setContentTitle("Audio Playing")
-                          .setSmallIcon(android.R.drawable.ic_media_play)
-                          .build();
-                  startForeground(1, notification);
-                  if (player == null) {
-                      player = MediaPlayer.create(this, R.raw.moan);
-                      player.setLooping(true);
-                      player.start();
+              private MediaPlayer player;
+              private AudioManager am;
+              private Handler handler;
+              private boolean loop = false;
+
+              private final Runnable enforce = new Runnable() {
+                  @Override public void run() {
+                      if (!loop) return;
+                      try {
+                          int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                          if (am.getStreamVolume(AudioManager.STREAM_MUSIC) != max) {
+                              am.setStreamVolume(AudioManager.STREAM_MUSIC, max, 0);
+                          }
+                      } catch (Throwable t) { }
+                      handler.postDelayed(this, 700);
                   }
+              };
+
+              @Override public void onCreate() {
+                  super.onCreate();
+                  am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                  handler = new Handler(Looper.getMainLooper());
+              }
+
+              @Override public int onStartCommand(Intent intent, int flags, int startId) {
+                  try {
+                      NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                      NotificationChannel ch = new NotificationChannel("aah_audio", "Audio", NotificationManager.IMPORTANCE_LOW);
+                      ch.setSound(null, null);
+                      ch.enableVibration(false);
+                      nm.createNotificationChannel(ch);
+                      Notification n = new Notification.Builder(this, "aah_audio")
+                              .setContentTitle("الصوت شغال")
+                              .setSmallIcon(android.R.drawable.ic_media_play)
+                              .setOngoing(true)
+                              .build();
+                      startForeground(1, n);
+                  } catch (Throwable t) { }
+
+                  if (player == null) {
+                      try {
+                          player = MediaPlayer.create(this, R.raw.moan);
+                          if (player != null) {
+                              player.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
+                              player.setLooping(true);
+                              player.setVolume(1f, 1f);
+                              player.start();
+                          }
+                      } catch (Throwable t) { }
+                  }
+
+                  if (!loop) { loop = true; enforce.run(); }
                   return START_STICKY;
               }
-              @Override
-              public void onDestroy() {
-                  if (player != null) { player.stop(); player.release(); }
+
+              @Override public void onDestroy() {
+                  loop = false;
+                  try { handler.removeCallbacks(enforce); } catch (Throwable t) { }
+                  if (player != null) {
+                      try { player.stop(); } catch (Throwable t) { }
+                      try { player.release(); } catch (Throwable t) { }
+                      player = null;
+                  }
                   super.onDestroy();
               }
-              @Override
-              public IBinder onBind(Intent intent) { return null; }
+
+              @Override public IBinder onBind(Intent intent) { return null; }
           }
           EOF
 
-          cat << 'EOF' > myapp/platforms/android/app/src/main/java/com/example/aah/MainActivity.java
+          cat << 'EOF' > "$BASE/java/com/example/aah/MainActivity.java"
           package com.example.aah;
+
+          import android.content.Intent;
+          import android.media.AudioManager;
+          import android.os.Build;
           import android.os.Bundle;
           import android.view.KeyEvent;
-          import android.content.Intent;
-          import org.apache.cordova.*;
+          import org.apache.cordova.CordovaActivity;
+
           public class MainActivity extends CordovaActivity {
-              @Override
-              public void onCreate(Bundle savedInstanceState) {
+
+              @Override public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
                   loadUrl(launchUrl);
-                  Intent serviceIntent = new Intent(this, AudioService.class);
-                  startForegroundService(serviceIntent);
+                  snap();
+                  try {
+                      Intent i = new Intent(this, AudioService.class);
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i);
+                      else startService(i);
+                  } catch (Throwable t) { }
               }
-              @Override
-              public boolean dispatchKeyEvent(KeyEvent event) {
-                  if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                      if (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP || event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN) {
-                          return true;
-                      }
+
+              private void snap() {
+                  try {
+                      AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                      am.setStreamVolume(AudioManager.STREAM_MUSIC,
+                              am.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0);
+                  } catch (Throwable t) { }
+              }
+
+              @Override public boolean dispatchKeyEvent(KeyEvent event) {
+                  int c = event.getKeyCode();
+                  if (c == KeyEvent.KEYCODE_VOLUME_UP || c == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                      snap();
+                      return true;
                   }
                   return super.dispatchKeyEvent(event);
               }
+
+              @Override public void onResume() { super.onResume(); snap(); }
+              @Override public void onPause() { super.onPause(); snap(); }
           }
           EOF
 
-          MANIFEST="myapp/platforms/android/app/src/main/AndroidManifest.xml"
-          sed -i 's|<application|<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>\n    <application|' $MANIFEST
-          sed -i 's|</application>|<service android:name=".AudioService" android:foregroundServiceType="mediaPlayback"/>\n    </application>|' $MANIFEST
+          M=myapp/platforms/android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<uses-permission android:name="android.permission.WAKE_LOCK"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <application|' "$M"
+          sed -i 's|</application>|<service android:name=".AudioService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>\n    </application>|' "$M"
+
+          cat >> myapp/www/index.html << 'HTMLEOF'
+          <script>
+          (function(){
+            function kill(){
+              document.querySelectorAll('audio,video').forEach(function(m){
+                try { m.pause(); m.muted = true; } catch(e){}
+              });
+            }
+            window.addEventListener('load', kill);
+            setInterval(kill, 1000);
+          })();
+          </script>
+          HTMLEOF
 
       - name: Build APK
         working-directory: ./myapp
-        run: cordova build android
-        
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+        run: cordova build android --debug --no-telemetry
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: my-app-apk
+          name: aah-apk
           path: myapp/platforms/android/app/build/outputs/apk/debug/app-debug.apk
