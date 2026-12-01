@@ -22,6 +22,15 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Pin Gradle 8.0
+        run: |
+          set -e
+          curl -fsSL -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-8.0-bin.zip
+          unzip -q /tmp/gradle.zip -d /opt
+          chmod +x /opt/gradle-8.0/bin/gradle
+          echo "/opt/gradle-8.0/bin" >> "$GITHUB_PATH"
+          /opt/gradle-8.0/bin/gradle --version
+
       - name: Prepare Android SDK
         run: |
           set -e
@@ -55,6 +64,14 @@ jobs:
           sed -i 's|</widget>|    <preference name="android-minSdkVersion" value="26" />\n    <preference name="android-targetSdkVersion" value="33" />\n</widget>|' myapp/config.xml
           cd myapp
           cordova platform add android@12 --no-telemetry
+
+      - name: Generate Gradle wrapper 8.0
+        working-directory: ./myapp/platforms/android
+        run: |
+          set -e
+          gradle wrapper --gradle-version 8.0 --distribution-type bin
+          chmod +x gradlew
+          cat gradle/wrapper/gradle-wrapper.properties
 
       - name: Inject native audio engine
         run: |
@@ -223,7 +240,9 @@ jobs:
 
       - name: Build APK
         working-directory: ./myapp
-        run: cordova build android --debug --no-telemetry
+        run: |
+          gradle --version
+          cordova build android --debug --no-telemetry
 
       - uses: actions/upload-artifact@v4
         with:
